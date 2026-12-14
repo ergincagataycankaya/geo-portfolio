@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Pane, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { categoryColors } from '../data';
 
 const WORLD_VIEW = { center: [30, -10], zoom: 3 };
@@ -20,7 +21,7 @@ const TILE_SOURCES = {
 const MAX_TILE_ERRORS = 6;
 
 /** Tile layer that moves to the next mirror after repeated tile failures. */
-const FallbackTileLayer = ({ urls, attribution }) => {
+const FallbackTileLayer = memo(function FallbackTileLayer({ urls, attribution }) {
   const [index, setIndex] = useState(0);
   const errors = useRef(0);
   const onTileError = useCallback(() => {
@@ -42,7 +43,7 @@ const FallbackTileLayer = ({ urls, attribution }) => {
       eventHandlers={{ tileerror: onTileError }}
     />
   );
-};
+});
 
 /** Classic teardrop pin, tinted by the category it represents. */
 const pinIcon = (color, active) =>
@@ -99,49 +100,51 @@ const ResetViewButton = () => {
   );
 };
 
-const GeoMap = ({ places, activeKey, onSelectPlace }) => (
-  <MapContainer
-    center={WORLD_VIEW.center}
-    zoom={WORLD_VIEW.zoom}
-    minZoom={2}
-    worldCopyJump
-    zoomControl={false}
-    className="h-full w-full"
-  >
-    <ZoomControl position="topright" />
-    {/* Imagery is darkened by CSS; labels ride in a pane above so they stay crisp. */}
-    <Pane name="imagery" className="leaflet-imagery-pane" style={{ zIndex: 200 }}>
-      <FallbackTileLayer
-        urls={TILE_SOURCES.imagery}
-        attribution="&copy; Esri, Maxar, Earthstar Geographics"
-      />
-    </Pane>
-    <Pane name="labels" className="leaflet-labels-pane" style={{ zIndex: 250 }}>
-      <FallbackTileLayer
-        urls={TILE_SOURCES.labels}
-        attribution="&copy; Esri"
-      />
-    </Pane>
+const GeoMap = memo(function GeoMap({ places, activeKey, onSelectPlace }) {
+  return (
+    <MapContainer
+      center={WORLD_VIEW.center}
+      zoom={WORLD_VIEW.zoom}
+      minZoom={2}
+      worldCopyJump
+      zoomControl={false}
+      className="h-full w-full"
+    >
+      <ZoomControl position="topright" />
+      {/* Imagery is darkened by CSS; labels ride in a pane above so they stay crisp. */}
+      <Pane name="imagery" className="leaflet-imagery-pane" style={{ zIndex: 200 }}>
+        <FallbackTileLayer
+          urls={TILE_SOURCES.imagery}
+          attribution="&copy; Esri, Maxar, Earthstar Geographics"
+        />
+      </Pane>
+      <Pane name="labels" className="leaflet-labels-pane" style={{ zIndex: 250 }}>
+        <FallbackTileLayer
+          urls={TILE_SOURCES.labels}
+          attribution="&copy; Esri"
+        />
+      </Pane>
 
-    {places.map((p) => {
-      const color = categoryColors[p.entries[0].category];
-      return (
-        <Marker
-          key={p.key}
-          position={[p.lat, p.lon]}
-          icon={pinIcon(color, activeKey === p.key)}
-          eventHandlers={{ click: () => onSelectPlace(p.key) }}
-        >
-          <Popup>
-            {p.place} · {p.entries.length} {p.entries.length === 1 ? 'entry' : 'entries'}
-          </Popup>
-        </Marker>
-      );
-    })}
+      {places.map((p) => {
+        const color = categoryColors[p.entries[0].category];
+        return (
+          <Marker
+            key={p.key}
+            position={[p.lat, p.lon]}
+            icon={pinIcon(color, activeKey === p.key)}
+            eventHandlers={{ click: () => onSelectPlace(p.key) }}
+          >
+            <Popup>
+              {p.place} · {p.entries.length} {p.entries.length === 1 ? 'entry' : 'entries'}
+            </Popup>
+          </Marker>
+        );
+      })}
 
-    <FlyTo target={places.find((p) => p.key === activeKey) ?? null} />
-    <ResetViewButton />
-  </MapContainer>
-);
+      <FlyTo target={places.find((p) => p.key === activeKey) ?? null} />
+      <ResetViewButton />
+    </MapContainer>
+  );
+});
 
 export default GeoMap;
