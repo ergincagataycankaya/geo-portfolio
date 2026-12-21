@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Pane, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import { categoryColors } from '../data';
@@ -20,7 +20,7 @@ const TILE_SOURCES = {
 const MAX_TILE_ERRORS = 6;
 
 /** Tile layer that moves to the next mirror after repeated tile failures. */
-const FallbackTileLayer = ({ urls, attribution }) => {
+const FallbackTileLayer = memo(function FallbackTileLayer({ urls, attribution }) {
   const [index, setIndex] = useState(0);
   const errors = useRef(0);
   const onTileError = useCallback(() => {
@@ -42,7 +42,7 @@ const FallbackTileLayer = ({ urls, attribution }) => {
       eventHandlers={{ tileerror: onTileError }}
     />
   );
-};
+});
 
 /** Classic teardrop pin, tinted by the category it represents. */
 const pinIcon = (color, active) =>
@@ -58,19 +58,39 @@ const pinIcon = (color, active) =>
   });
 
 /** Recenters the map whenever the selected place changes, without remounting it. */
-const FlyTo = ({ target }) => {
+const FlyTo = memo(function FlyTo({ target }) {
   const map = useMap();
   useEffect(() => {
     if (!target) return;
+
+    let cancelled = false;
+    const leaveRoomForDetailPanel = () => {
+      if (cancelled) return;
+      const mapElement = map.getContainer();
+      const panel = mapElement.parentElement?.querySelector('[data-map-detail-panel]');
+      if (!panel) return;
+
+      const panelTop = panel.getBoundingClientRect().top - mapElement.getBoundingClientRect().top;
+      const markerY = map.latLngToContainerPoint([target.lat, target.lon]).y;
+      const overlap = markerY - (panelTop - 12);
+      if (overlap > 0) map.panBy([0, overlap], { animate: true });
+    };
+
     map.whenReady(() => {
+      map.once('moveend', leaveRoomForDetailPanel);
       map.flyTo([target.lat, target.lon], Math.max(map.getZoom(), 5), { duration: 0.9 });
     });
+
+    return () => {
+      cancelled = true;
+      map.off('moveend', leaveRoomForDetailPanel);
+    };
   }, [target, map]);
   return null;
-};
+});
 
 /** Sits under Leaflet's own zoom stack and returns the map to the world view. */
-const ResetViewButton = () => {
+const ResetViewButton = memo(function ResetViewButton() {
   const map = useMap();
   const ref = useRef(null);
 
@@ -97,9 +117,28 @@ const ResetViewButton = () => {
       </svg>
     </button>
   );
-};
+});
 
-const GeoMap = ({ places, activeKey, onSelectPlace }) => (
+const PlaceMarker = memo(function PlaceMarker({ place, active, onSelectPlace }) {
+  const color = categoryColors[place.entries[0].category];
+
+  return (
+    <Marker
+      position={[place.lat, place.lon]}
+      icon={pinIcon(color, active)}
+      eventHandlers={{ click: () => onSelectPlace(place.key) }}
+    >
+      <Popup>
+        {place.place} · {place.entries.length} {place.entries.length === 1 ? 'entry' : 'entries'}
+      </Popup>
+    </Marker>
+  );
+});
+
+const GeoMap = memo(function GeoMap({ places, activeKey, onSelectPlace }) {
+  const activePlace = places.find((place) => place.key === activeKey) ?? null;
+
+  return (
   <MapContainer
     center={WORLD_VIEW.center}
     zoom={WORLD_VIEW.zoom}
@@ -123,25 +162,19 @@ const GeoMap = ({ places, activeKey, onSelectPlace }) => (
       />
     </Pane>
 
-    {places.map((p) => {
-      const color = categoryColors[p.entries[0].category];
-      return (
-        <Marker
-          key={p.key}
-          position={[p.lat, p.lon]}
-          icon={pinIcon(color, activeKey === p.key)}
-          eventHandlers={{ click: () => onSelectPlace(p.key) }}
-        >
-          <Popup>
-            {p.place} · {p.entries.length} {p.entries.length === 1 ? 'entry' : 'entries'}
-          </Popup>
-        </Marker>
-      );
-    })}
+    {places.map((place) => (
+      <PlaceMarker
+        key={place.key}
+        place={place}
+        active={activeKey === place.key}
+        onSelectPlace={onSelectPlace}
+      />
+    ))}
 
-    <FlyTo target={places.find((p) => p.key === activeKey) ?? null} />
+    <FlyTo target={activePlace} />
     <ResetViewButton />
   </MapContainer>
-);
+  );
+});
 
 export default GeoMap;

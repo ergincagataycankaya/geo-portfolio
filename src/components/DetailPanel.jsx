@@ -5,7 +5,10 @@ const DetailPanel = ({ entry, onClose }) => {
   const color = categoryColors[entry.category];
 
   return (
-    <div className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] w-[min(30rem,calc(100%-2.5rem))] -translate-x-1/2 rounded-lg border border-ink-400 bg-ink-800/95 p-5 shadow-2xl backdrop-blur-md">
+    <div
+      data-map-detail-panel
+      className="pointer-events-auto absolute bottom-5 left-1/2 z-[1000] w-[min(30rem,calc(100%-2.5rem))] -translate-x-1/2 rounded-lg border border-ink-400 bg-ink-800/95 p-5 shadow-2xl backdrop-blur-md"
+    >
       <button
         type="button"
         onClick={onClose}
