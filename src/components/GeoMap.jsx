@@ -1,9 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Pane, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import { categoryColors } from '../data';
 
 const WORLD_VIEW = { center: [30, -10], zoom: 3 };
+const PIN_SVG =
+  '<svg class="pin" width="26" height="38" viewBox="0 0 27 41" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M13.5 0C6 0 0 6 0 13.5 0 23 13.5 41 13.5 41S27 23 27 13.5C27 6 21 0 13.5 0z" fill="currentColor"/><circle cx="13.5" cy="13.5" r="5.5" fill="#0d1117"/></svg>';
+const PIN_CLASSES = {
+  education: 'marker-pin marker-pin--education',
+  experience: 'marker-pin marker-pin--experience',
+};
+const iconCache = new Map();
 
 // Keyless Esri services only: CARTO started watermarking tiles with "API key
 // required", so every source here must work without a key. Each list is tried
@@ -20,7 +26,7 @@ const TILE_SOURCES = {
 const MAX_TILE_ERRORS = 6;
 
 /** Tile layer that moves to the next mirror after repeated tile failures. */
-const FallbackTileLayer = ({ urls, attribution }) => {
+const FallbackTileLayer = memo(function FallbackTileLayer({ urls, attribution }) {
   const [index, setIndex] = useState(0);
   const errors = useRef(0);
   const onTileError = useCallback(() => {
@@ -42,20 +48,23 @@ const FallbackTileLayer = ({ urls, attribution }) => {
       eventHandlers={{ tileerror: onTileError }}
     />
   );
-};
+});
 
-/** Classic teardrop pin, tinted by the category it represents. */
-const pinIcon = (color, active) =>
-  L.divIcon({
-    className: '',
-    html: `<svg class="pin${active ? ' is-active' : ''}" style="color:${color}" width="26" height="38" viewBox="0 0 27 41" xmlns="http://www.w3.org/2000/svg">
-      <path d="M13.5 0C6 0 0 6 0 13.5 0 23 13.5 41 13.5 41S27 23 27 13.5C27 6 21 0 13.5 0z" fill="${color}"/>
-      <circle cx="13.5" cy="13.5" r="5.5" fill="#0d1117"/>
-    </svg>`,
+/** Classic teardrop pin. The fixed SVG avoids injecting data into HTML. */
+const pinIcon = (category, active) => {
+  const key = `${category}:${active}`;
+  if (iconCache.has(key)) return iconCache.get(key);
+
+  const icon = L.divIcon({
+    className: `${PIN_CLASSES[category]}${active ? ' is-active' : ''}`,
+    html: PIN_SVG,
     iconSize: [26, 38],
     iconAnchor: [13, 38],
     popupAnchor: [0, -34],
   });
+  iconCache.set(key, icon);
+  return icon;
+};
 
 /** Recenters the map whenever the selected place changes, without remounting it. */
 const FlyTo = ({ target }) => {
@@ -124,12 +133,12 @@ const GeoMap = ({ places, activeKey, onSelectPlace }) => (
     </Pane>
 
     {places.map((p) => {
-      const color = categoryColors[p.entries[0].category];
+      const category = p.entries[0].category;
       return (
         <Marker
           key={p.key}
           position={[p.lat, p.lon]}
-          icon={pinIcon(color, activeKey === p.key)}
+          icon={pinIcon(category, activeKey === p.key)}
           eventHandlers={{ click: () => onSelectPlace(p.key) }}
         >
           <Popup>
@@ -144,4 +153,4 @@ const GeoMap = ({ places, activeKey, onSelectPlace }) => (
   </MapContainer>
 );
 
-export default GeoMap;
+export default memo(GeoMap);

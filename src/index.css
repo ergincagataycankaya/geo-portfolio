@@ -144,6 +144,14 @@ body {
 
 /* ---- Markers ---- */
 
+.marker-pin--education {
+  color: var(--amber);
+}
+
+.marker-pin--experience {
+  color: var(--blue);
+}
+
 .pin {
   display: block;
   filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.6));
@@ -155,7 +163,7 @@ body {
   transform: scale(1.12);
 }
 
-.pin.is-active {
+.marker-pin.is-active .pin {
   transform: scale(1.22);
   filter: drop-shadow(0 0 10px currentColor) drop-shadow(0 2px 4px rgb(0 0 0 / 0.6));
 }
