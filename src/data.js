@@ -9,7 +9,7 @@
 
 export const profile = {
   name: 'Ergin C. Cankaya',
-  role: 'Geospatial data scientist and precision forestry researcher',
+  role: 'Geospatial data scientist and GIS Analyst',
   email: 'ergin@ualberta.ca',
   homeUrl: 'https://ergin.ca',
   links: {
