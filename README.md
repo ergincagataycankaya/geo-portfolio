@@ -1,7 +1,8 @@
 # geo-portfolio
 
-An interactive map-based portfolio — click a marker or a timeline entry to see the
-role or degree behind it. Built with React, Vite, Tailwind CSS and Leaflet.
+A map of degrees and jobs. Scrolling moves a relief globe from one place to the next,
+and at each stop a disc of satellite imagery on real terrain lifts out of it. Plain
+HTML, CSS, JavaScript and WebGL 2, built with Vite.
 
 **Live:** [geo-portfolio-one.vercel.app](https://geo-portfolio-one.vercel.app/) ·
 linked from [ergin.ca](https://ergin.ca)
@@ -26,24 +27,45 @@ npm run build
 ## Content
 
 All career and education entries live in [`src/data.js`](src/data.js), each tied to
-a latitude/longitude. Edit that file to add, remove or update entries.
+a latitude/longitude. Order on the page, timeline bars, place count and route all come
+from that file. Restart the dev server after editing it.
 
-## Basemap
+A new entry at an existing place needs nothing else. A new place works at once on the
+globe. To give it terrain, bake its scenes and redraw the still images:
 
-The map uses keyless Esri tile services, so no API key or environment variable is
-needed:
+```bash
+pip install numpy pillow scipy rasterio pyproj mgrs
+node scripts/scenes.mjs | python3 scripts/bake_scenes.py <town>-near <town>-wide
 
-- **Imagery:** `World_Imagery`, darkened with a CSS filter (`.leaflet-imagery-pane`
-  in [`src/index.css`](src/index.css)).
-- **Labels and borders:** `Reference/World_Boundaries_and_Places`.
+npm run build && npx vite preview --port 4173 &
+node scripts/stills.mjs   # needs Playwright
+```
 
-Sources are defined in `TILE_SOURCES` in
-[`src/components/GeoMap.jsx`](src/components/GeoMap.jsx). Each layer lists a mirror
-host, and `FallbackTileLayer` switches to it after repeated tile errors.
+Each place has a near view (16 km across) and a wide view (44 km). `extraScenes` in
+`src/data.js` adds others, such as the 2021 Manavgat wildfire.
 
-Only add tile providers that work without a key. CARTO's basemaps used to, but now
-stamp "API KEY REQUIRED" on every tile. Those tiles still load successfully, so the
-fallback cannot detect them.
+## How it loads
+
+1. `index.html` holds all the text and styles, written at build time by
+   [`src/page.js`](src/page.js). It reads without JavaScript.
+2. `public/stills/globe.webp` shows the globe at once.
+3. After the page has loaded, [`src/scene.js`](src/scene.js) draws the same globe in
+   WebGL and replaces the image. Frames are drawn only while something moves.
+4. Each stop loads its heights and a small image, then a larger image on big screens.
+
+Without WebGL 2 the still images in `public/stills` stand in for the scene. With
+reduced motion switched on, the scene jumps between stops instead of flying.
+
+## Data
+
+- **Terrain images:** Copernicus Sentinel-2, 10 m bands, from AWS Open Data. Credit line:
+  "Contains modified Copernicus Sentinel data" with the years. Dates are in `src/terrain.json`.
+- **Globe image:** NASA Blue Marble.
+- **Elevation:** Terrain Tiles by Mapzen, on AWS Open Data.
+- **Coastlines and lakes:** Natural Earth 1:50m.
+- **Typeface:** Ysabeau, SIL Open Font License (`public/fonts/OFL.txt`).
+
+The site makes no requests to map or font services and needs no API key.
 
 ## Deployment
 
