@@ -1,6 +1,6 @@
 /** Renders the page body to HTML at build time. */
 import { profile } from './data.js';
-import { stops, sites, span, laneCount, countryCount, sizeKm } from './journey.js';
+import { stops, sites, scenes, span, laneCount, countryCount } from './journey.js';
 
 const esc = (s) =>
   String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]).replace(/(\d) TB/g, '$1\u00a0TB');
@@ -28,7 +28,7 @@ const timeline = () => `
 </nav>`;
 
 const stopSection = (s) => `
-<section class="stop" id="${s.id}" data-slug="${s.slug}">
+<section class="stop" id="${s.id}" data-slug="${s.slug}" data-scenes="${s.scenes.join(' ')}">
   <h2>${esc(s.town)}</h2>
   <p class="region">${esc(s.place.split(', ').slice(1).join(', '))}</p>
   ${s.entries
@@ -43,6 +43,8 @@ const stopSection = (s) => `
     .join('\n  ')}
 </section>`;
 
+const imageYears = [...new Set(Object.values(scenes).map((s) => s.date.slice(0, 4)))].sort().join(', ');
+
 const link = (href, text) => `<li><a href="${esc(href)}">${esc(text)}</a></li>`;
 
 export const renderPage = () => `
@@ -51,7 +53,10 @@ export const renderPage = () => `
     <img class="still" id="still" src="/stills/globe.webp" width="900" height="900" alt="Relief globe with a line joining the places on this page" fetchpriority="high" />
     <canvas id="scene" aria-hidden="true"></canvas>
     <div class="labels" id="labels" aria-hidden="true"></div>
-    <p class="caption" id="caption"></p>
+    <div class="legend">
+      <div class="tabs" id="scenes" role="group" aria-label="3D view"></div>
+      <p id="caption"></p>
+    </div>
   </div>
   ${timeline()}
 </div>
@@ -60,7 +65,7 @@ export const renderPage = () => `
     <h1>${esc(profile.name)}</h1>
     <p class="role">${esc(profile.role)}</p>
     <p>This map follows my degrees and jobs since ${span.from}, through ${sites.length} places in ${countryCount} countries. Scroll to travel between them, or pick one on the globe.</p>
-    <div class="filter" id="filter" role="group" aria-label="Show on the map">
+    <div class="tabs filter" id="filter" role="group" aria-label="Show on the map">
       <button type="button" data-filter="all" aria-pressed="true">All</button>
       <button type="button" data-filter="education" aria-pressed="false">Education</button>
       <button type="button" data-filter="experience" aria-pressed="false">Experience</button>
@@ -76,7 +81,7 @@ export const renderPage = () => `
       ${link(profile.links.github, 'GitHub')}
       ${link(profile.links.orcid, 'ORCID')}
     </ul>
-    <p class="credits">Elevation data from Terrain Tiles by Mapzen on AWS. Coastlines and lakes from Natural Earth.</p>
+    <p class="credits">Terrain images contain modified Copernicus Sentinel data ${imageYears}. Globe image: NASA Blue Marble. Elevation: Terrain Tiles by Mapzen on AWS. Coastlines: Natural Earth.</p>
   </section>
 </main>
-<script type="application/json" id="sites">${JSON.stringify({ sizeKm, sites }).replace(/</g, '\\u003c')}</script>`;
+<script type="application/json" id="sites">${JSON.stringify({ sites, scenes: Object.fromEntries(Object.entries(scenes).map(([id, { label, note, km, min, max, sun, date, pin, exaggeration }]) => [id, { label, note, km, min, max, sun, date, pin, exaggeration }])) }).replace(/</g, '\\u003c')}</script>`;

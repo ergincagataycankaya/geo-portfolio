@@ -1,5 +1,5 @@
 /** Everything the page and the 3D scene derive from data.js. */
-import { entries } from './data.js';
+import { entries, extraScenes } from './data.js';
 import terrain from './terrain.json' with { type: 'json' };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -60,14 +60,37 @@ export const stops = dated.reduce((acc, e) => {
   return acc;
 }, []);
 
-export const sites = [...new Map(stops.map((s) => [s.slug, s])).values()].map((s) => {
-  const t = terrain.places[s.slug];
-  if (!t) return { slug: s.slug, town: s.town, lat: s.lat, lon: s.lon };
-  // Flat land needs more exaggeration than mountains before its shape can be seen.
-  const relief = (t.max - t.min) / 1000;
-  const exaggeration = Math.max(2, Math.min(15, Math.round((0.1 * terrain.sizeKm) / relief)));
-  return { slug: s.slug, town: s.town, lat: s.lat, lon: s.lon, ...t, exaggeration };
-});
+export const sites = [...new Map(stops.map((s) => [s.slug, s])).values()].map(({ slug, town, lat, lon }) => ({
+  slug,
+  town,
+  lat,
+  lon,
+}));
 
-export const sizeKm = terrain.sizeKm;
+/** Every 3D scene: two distances for each place, then the extra ones from data.js. */
+export const sceneList = [
+  ...sites.flatMap((s) => [
+    { id: `${s.slug}-near`, label: 'Near', lat: s.lat, lon: s.lon, km: 16, bands: 'natural', pin: true },
+    { id: `${s.slug}-wide`, label: 'Wide', lat: s.lat, lon: s.lon, km: 44, bands: 'natural', pin: true },
+  ]),
+  ...extraScenes,
+];
+
+/** The scenes that have been baked, with what the page needs to show them. */
+export const scenes = Object.fromEntries(
+  sceneList
+    .filter((s) => terrain[s.id])
+    .map((s) => {
+      const t = terrain[s.id];
+      // True heights where the land is steep; flatter land is raised so its shape can be seen.
+      const exaggeration = Math.max(1.5, Math.min(4, Math.round(((0.075 * s.km * 1000) / (t.max - t.min)) * 2) / 2));
+      return [s.id, { ...s, ...t, exaggeration }];
+    }),
+);
+
+for (const stop of stops) {
+  const listed = stop.entries.flatMap((e) => e.scenes ?? []);
+  stop.scenes = (listed.length ? listed : [`${stop.slug}-near`, `${stop.slug}-wide`]).filter((id) => scenes[id]);
+}
+
 export const countryCount = new Set(entries.map((e) => e.country)).size;

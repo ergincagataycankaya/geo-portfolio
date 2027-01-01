@@ -6,7 +6,7 @@
  */
 import { discFrag, discVert, globeFrag, globeVert, shadowFrag, shadowVert, solidFrag, solidVert } from './shaders.js';
 
-const EYE = 5; // camera distance from z = 0
+const EYE = 3.4; // camera distance from z = 0
 const OVERVIEW = { lat: 46, lon: -33 };
 const RAD = Math.PI / 180;
 const DISC_RINGS = 150;
@@ -220,15 +220,25 @@ const routeMesh = (gl, points) => {
   );
 };
 
-const loadTexture = async (gl, url, wrap) => {
-  const image = new Image();
-  image.src = url;
-  await image.decode();
+/** `photo` keeps the colours and adds mipmaps; otherwise only the red channel is kept. */
+const loadTexture = async (gl, url, wrap, photo = false) => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: ${response.status}`);
+  const image = await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, image);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  if (photo) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  }
+  image.close();
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   return texture;
@@ -236,7 +246,7 @@ const loadTexture = async (gl, url, wrap) => {
 
 /* ---- Scene ---- */
 
-export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduced, onPick, onLost }) => {
+export const createScene = async ({ canvas, labels, sites, scenes, stops, reduced, onPick, onLost }) => {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, failIfMajorPerformanceCaveat: false });
   if (!gl) throw new Error('WebGL 2 is not available');
 
@@ -248,21 +258,28 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
   const ballMesh = sphereMesh(gl, 12, 18);
   const terrainMesh = discMesh(gl);
   const quadMesh = buildMesh(gl, [{ data: [-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], size: 3 }], [0, 1, 2, 2, 1, 3]);
-  const globeMap = await loadTexture(gl, '/terrain/globe.webp', gl.REPEAT);
+  const [globeMap, globePhoto] = await Promise.all([
+    loadTexture(gl, '/terrain/globe.webp', gl.REPEAT),
+    loadTexture(gl, '/terrain/globe-photo.webp', gl.REPEAT, true),
+  ]);
 
   const points = Object.fromEntries(sites.map((s) => [s.slug, { ...s, at: toVec(s) }]));
-  const terrain = {}; // slug to texture, or to the promise of one
+  const terrain = new Map(); // scene id to its textures, oldest use first
 
   let route = null;
   let list = [];
   let goal = null; // index into list, or null for the overview
   let center = toVec(OVERVIEW); // the spot on the globe that faces the camera
   let from = center; // where the current turn began
-  let onDisc = null; // slug of the terrain that is out
+  let wanted = null; // scene id to show at the goal, or null
+  let onDisc = null; // scene id of the terrain that is out
   const turn = spring(1, 0.55); // 0 to 1 along the current turn
   const out = spring(0, 0.42); // 0: terrain sits in the globe, 1: fully lifted out
   const trip = spring(0, 0.6); // how much of the route is coloured in
+  const rise = spring(1, 0.16); // 0 while one terrain is swapped for another in place
   const yaw = spring(0, 0.3);
+  let dragYaw = 0;
+  let scrollYaw = 0;
   const nudge = { x: spring(0, 0.3), y: spring(0, 0.3) }; // dragging the globe
 
   let frame = 0;
@@ -273,35 +290,83 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
   const goalSite = () => (goal === null ? null : points[list[goal]?.slug]);
   const goalAt = () => goalSite()?.at ?? toVec(OVERVIEW);
 
-  const loadTerrain = (slug) => {
-    if (!slug || terrain[slug] || !points[slug].exaggeration) return;
-    terrain[slug] = loadTexture(gl, `/terrain/${slug}.webp`, gl.CLAMP_TO_EDGE).then(
-      (texture) => {
-        terrain[slug] = texture;
-        wake();
-      },
-      () => {
-        delete points[slug].exaggeration; // stay on the globe for this place
-      },
-    );
+  const roomy = () => Math.min(canvas.width, canvas.height) > 800 && !navigator.connection?.saveData;
+
+  /** Heights and the small image first; the large image follows for the scene on show. */
+  const load = (id, full) => {
+    if (!id) return;
+    let t = terrain.get(id);
+    if (!t) {
+      t = { ready: false };
+      t.first = Promise.all([
+        loadTexture(gl, `/terrain/${id}.webp`, gl.CLAMP_TO_EDGE),
+        loadTexture(gl, `/terrain/${id}-s.webp`, gl.CLAMP_TO_EDGE, true),
+      ]).then(
+        ([map, photo]) => {
+          Object.assign(t, { map, photo, ready: true });
+          wake();
+        },
+        () => {
+          t.failed = true; // stay on the globe
+          wake();
+        },
+      );
+    }
+    terrain.delete(id);
+    terrain.set(id, t);
+    if (full && roomy() && !t.large) {
+      t.large = true;
+      t.first
+        .then(() => (wanted === id && !t.failed ? loadTexture(gl, `/terrain/${id}-l.webp`, gl.CLAMP_TO_EDGE, true) : null))
+        .then((photo) => {
+          if (!photo) {
+            t.large = false;
+            return;
+          }
+          gl.deleteTexture(t.photo);
+          t.photo = photo;
+          wake();
+        })
+        .catch(() => {}); // the small image stays
+    }
+    // Keep graphics memory bounded on long visits.
+    for (const [old, o] of terrain) {
+      if (terrain.size <= 6) break;
+      if (!o.ready || old === onDisc || old === wanted) continue;
+      gl.deleteTexture(o.map);
+      gl.deleteTexture(o.photo);
+      terrain.delete(old);
+    }
   };
-  const ready = (slug) => terrain[slug] instanceof WebGLTexture;
+  const ready = (id) => Boolean(id && terrain.get(id)?.ready);
 
   /* ---- Motion ---- */
 
-  const springs = [turn, out, trip, yaw, nudge.x, nudge.y];
+  const springs = [turn, out, trip, rise, yaw, nudge.x, nudge.y];
+
+  let discSlug = null; // the stop that the terrain on show rose from
 
   const plan = () => {
-    const site = goalSite();
-    const arrived = turn.value > 0.9;
-    if (onDisc && onDisc !== site?.slug) {
+    const slug = goalSite()?.slug ?? null;
+    const leaving = onDisc && discSlug !== slug;
+    if (leaving) {
       out.target = 0;
       if (out.value < 0.02) onDisc = null;
     }
     // Start turning while the old disc is still sinking back.
-    turn.target = onDisc && onDisc !== site?.slug && out.value > 0.55 ? turn.value : 1;
-    if (!onDisc && site && arrived && ready(site.slug)) onDisc = site.slug;
-    if (onDisc && onDisc === site?.slug) out.target = 1;
+    turn.target = onDisc && discSlug !== slug && out.value > 0.55 ? turn.value : 1;
+    if (!onDisc && slug && turn.value > 0.9 && ready(wanted)) {
+      onDisc = wanted;
+      discSlug = slug;
+    }
+    if (onDisc && discSlug === slug) {
+      out.target = 1;
+      const swap = onDisc !== wanted && ready(wanted);
+      rise.target = swap ? 0 : 1;
+      if (swap && rise.value < 0.04) onDisc = wanted;
+    } else {
+      rise.target = 1;
+    }
   };
 
   const tick = (now) => {
@@ -322,7 +387,7 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     }
     center = along(from, goalAt(), clamp(turn.value, 0, 1));
     draw();
-    const waiting = onDisc !== (goalSite()?.slug ?? null) && (!goalSite() || ready(goalSite().slug));
+    const waiting = goalSite() ? onDisc !== wanted && ready(wanted) : onDisc !== null;
     if (springs.some((s) => s.moving) || waiting) wake();
     else last = 0;
   };
@@ -385,6 +450,9 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, globeMap);
     gl.uniform1i(globe.u.uMap, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, globePhoto);
+    gl.uniform1i(globe.u.uPhoto, 1);
     gl.uniform1f(globe.u.uFade, back);
     globeMesh.draw();
 
@@ -401,11 +469,12 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     }
 
     if (onDisc && o > 0.004) {
-      const site = points[onDisc];
+      const site = scenes[onDisc];
+      const held = terrain.get(onDisc);
       const lift = ease(clamp(o * 1.05, 0, 1));
-      const turned = leaning(yaw.value - 0.35 * (1 - lift), 1.02 * ease(clamp(o * 1.4 - 0.4, 0, 1)));
-      const at = [0, mix(0, -0.2, lift), mix(0.92, 0.15, lift) + 0.5 * Math.sin(Math.PI * lift)];
-      const big = mix(0.02, 0.84, lift);
+      const turned = leaning(yaw.value - 0.35 * (1 - lift), 1.06 * ease(clamp(o * 1.4 - 0.4, 0, 1)));
+      const at = [0, mix(0, -0.16, lift), mix(0.92, 0.1, lift) + 0.4 * Math.sin(Math.PI * lift)];
+      const big = mix(0.02, 0.88, lift);
 
       gl.enable(gl.BLEND);
       gl.depthMask(false);
@@ -416,23 +485,33 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
       gl.depthMask(true);
       gl.disable(gl.BLEND);
 
-      const rise = ((site.max - site.min) / 1000 / (sizeKm / 2)) * site.exaggeration;
+      const up = ease(clamp(rise.value, 0, 1));
+      const full = ((site.max - site.min) / 1000 / (site.km / 2)) * site.exaggeration;
+      const tall = full * ease(clamp(o * 1.5 - 0.5, 0, 1)) * up + 0.001;
       place(disc, turned, at, big);
-      gl.bindTexture(gl.TEXTURE_2D, terrain[onDisc]);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, held.map);
       gl.uniform1i(disc.u.uMap, 0);
-      gl.uniform1f(disc.u.uRise, rise * ease(clamp(o * 1.5 - 0.5, 0, 1)) + 0.002);
-      const range = site.max - site.min;
-      const interval = [10, 20, 50, 100, 200, 500].find((m) => range / m <= 14) ?? 500;
-      gl.uniform3f(disc.u.uRange, site.min, range, interval);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, held.photo);
+      gl.uniform1i(disc.u.uPhoto, 1);
+      gl.uniform1f(disc.u.uRise, tall);
+      gl.uniform1f(disc.u.uVeil, 0.85 * (1 - up));
+      const [azimuth, elevation] = site.sun.map((v) => v * RAD);
+      const flat = Math.cos(elevation);
+      gl.uniform3f(disc.u.uSun, Math.sin(azimuth) * flat, Math.cos(azimuth) * flat, Math.sin(elevation));
       terrainMesh.draw();
 
-      // A pin at the exact coordinates, which are the middle of the disc.
-      place(solid, turned, at, big);
-      gl.uniform1f(solid.u.uFade, 0);
-      gl.uniform4f(solid.u.uBall, 0, 0, rise * 1.05 + 0.2 * lift, 0.034);
-      ballMesh.draw();
-      gl.uniform4f(solid.u.uBall, 0, 0, rise * 0.5 + 0.1 * lift, -(rise * 0.55 + 0.1));
-      ballMesh.draw();
+      if (site.pin) {
+        // A pin at the exact coordinates, which are the middle of the disc.
+        place(solid, turned, at, big);
+        gl.uniform1f(solid.u.uFade, 0);
+        const top = tall + 0.16 * lift;
+        gl.uniform4f(solid.u.uBall, 0, 0, top, 0.024);
+        ballMesh.draw();
+        gl.uniform4f(solid.u.uBall, 0, 0, top / 2, -top / 2);
+        ballMesh.draw();
+      }
     }
 
     drawLabels(rotation, offset, size, o);
@@ -512,7 +591,8 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     canvas.classList.add('dragging');
     const reach = 130 / Math.min(width, height);
     if (out.value > 0.5) {
-      yaw.target += (dx * reach * RAD) / 1.2;
+      dragYaw += (dx * reach * RAD) / 1.2;
+      aim();
     } else {
       nudge.x.target += dx * reach;
       if (event.pointerType !== 'touch') nudge.y.target = clamp(nudge.y.target + dy * reach, -70, 50);
@@ -540,20 +620,37 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     trip.target = goal === null ? Math.max(0, list.length - 1) : goal;
   };
 
-  const go = (index) => {
+  const aim = () => {
+    yaw.target = dragYaw + scrollYaw;
+  };
+
+  /** Fly to a stop and show one of its scenes there. null is the overview. */
+  const go = (index, scene) => {
+    const moved = index !== goal;
     goal = index;
-    from = center;
-    turn.value = 0;
-    turn.velocity = 0;
-    if (angle(from, goalAt()) < 1e-4) turn.value = 1;
-    nudge.x.target = 360 * Math.round(nudge.x.value / 360);
-    nudge.y.target = 0;
-    // A second job in the same town: turn the terrain a little instead of flying.
-    yaw.target = onDisc && onDisc === goalSite()?.slug ? yaw.value + 0.7 : 0;
-    setTrip();
-    loadTerrain(goalSite()?.slug);
-    loadTerrain(list[(goal ?? -1) + 1]?.slug); // the next stop, ready in advance
+    wanted = index === null ? null : (scene ?? null);
+    if (moved) {
+      from = center;
+      turn.value = 0;
+      turn.velocity = 0;
+      if (angle(from, goalAt()) < 1e-4) turn.value = 1;
+      nudge.x.target = 360 * Math.round(nudge.x.value / 360);
+      nudge.y.target = 0;
+      dragYaw = 0;
+      aim();
+      setTrip();
+    }
+    load(wanted, true);
+    const next = list[(goal ?? -1) + 1];
+    if (next) load(next.scene, false); // ready in advance
     wake();
+  };
+
+  /** Scrolling through a stop walks the viewer around its terrain. -1 to 1. */
+  const orbit = (amount) => {
+    scrollYaw = -amount * 0.9;
+    aim();
+    if (onDisc && !reduced.matches) wake();
   };
 
   const setStops = (next) => {
@@ -577,5 +674,5 @@ export const createScene = async ({ canvas, labels, sites, sizeKm, stops, reduce
     wake();
   });
 
-  return { go, setStops };
+  return { go, orbit, setStops };
 };

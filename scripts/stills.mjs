@@ -20,7 +20,7 @@ await page.waitForSelector('.live');
 await page.addStyleTag({
   content: `html, body { background: none !important }
     .stage { position: fixed !important; inset: 0 !important; width: ${SIZE}px !important; z-index: 9 }
-    main, .core, .still, .labels, .caption { visibility: hidden !important }`,
+    main, .core, .still, .labels, .legend { visibility: hidden !important }`,
 });
 
 const shoot = async (name) => {
@@ -38,9 +38,16 @@ const shoot = async (name) => {
 };
 
 await shoot('globe');
-const stops = await page.$$eval('.stop', (els) => els.map((e) => [e.dataset.slug, e.id]));
-for (const [slug, id] of new Map(stops)) {
+const stops = await page.$$eval('.stop', (els) => els.map((e) => [e.id, e.dataset.scenes.split(' ')]));
+const done = new Set();
+for (const [id, scenes] of stops) {
   await page.evaluate((i) => document.getElementById(i).scrollIntoView(), id);
-  await shoot(slug);
+  await page.waitForTimeout(400);
+  for (const scene of scenes) {
+    if (done.has(scene)) continue;
+    done.add(scene);
+    await page.evaluate((s) => document.querySelector(`[data-scene="${s}"]`).click(), scene);
+    await shoot(scene);
+  }
 }
 await browser.close();

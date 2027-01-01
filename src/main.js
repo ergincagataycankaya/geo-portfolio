@@ -5,8 +5,7 @@ const caption = $('caption');
 const canvas = $('scene');
 const narrow = matchMedia('(max-width: 860px) and (orientation: portrait)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const { sizeKm, sites } = JSON.parse($('sites').textContent);
-const siteOf = Object.fromEntries(sites.map((s) => [s.slug, s]));
+const { sites, scenes } = JSON.parse($('sites').textContent);
 
 const sections = [...document.querySelectorAll('main > section')];
 const bars = [...document.querySelectorAll('.bar')];
@@ -20,23 +19,50 @@ let visibleStops = [];
 const readStops = () => {
   visibleStops = sections.filter((s) => s.dataset.slug && !s.hidden);
 };
-const stopList = () => visibleStops.map((s) => ({ id: s.id, slug: s.dataset.slug }));
+const scenesOf = (section) => section.dataset.scenes?.split(' ').filter(Boolean) ?? [];
+const stopList = () => visibleStops.map((s) => ({ id: s.id, slug: s.dataset.slug, scene: scenesOf(s)[0] }));
 
 /* ---- Which section is in view ---- */
 
+const chosen = {}; // section id to the scene picked there
+const niceDate = (iso) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+const showScene = () => {
+  const ids = scenesOf(current);
+  const id = chosen[current.id] ?? ids[0];
+  const s = scenes[id];
+  const tabs = $('scenes');
+  tabs.replaceChildren(
+    ...ids.map((option) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: scenes[option].label });
+      button.dataset.scene = option;
+      button.setAttribute('aria-pressed', String(option === id));
+      return button;
+    }),
+  );
+  caption.textContent = s
+    ? [`${s.km} km across`, s.note, `Sentinel-2, ${niceDate(s.date)}`, `heights ×${s.exaggeration}`].filter(Boolean).join(', ')
+    : '';
+  scene?.go(ids.length || current.dataset.slug ? visibleStops.indexOf(current) : null, id);
+  if (fallback) still.src = `/stills/${id ?? 'globe'}.webp`;
+};
+
 const show = () => {
-  const slug = current.dataset.slug;
-  const site = siteOf[slug];
   for (const b of bars) {
     if (b.hash === `#${current.id}`) b.setAttribute('aria-current', 'true');
     else b.removeAttribute('aria-current');
   }
-  caption.textContent = site?.exaggeration
-    ? `${sizeKm} km of land around ${site.town}, heights ×${site.exaggeration}`
-    : '';
-  scene?.go(slug ? visibleStops.indexOf(current) : null);
-  if (fallback) still.src = `/stills/${site?.exaggeration ? slug : 'globe'}.webp`;
+  showScene();
 };
+
+$('scenes').addEventListener('click', (event) => {
+  const option = event.target.closest('button')?.dataset.scene;
+  if (!option) return;
+  chosen[current.id] = option;
+  showScene();
+  $('scenes').querySelector(`[data-scene="${option}"]`).focus();
+});
 
 let settle;
 const locate = () => {
@@ -44,6 +70,8 @@ const locate = () => {
   const line = narrow.matches ? vh * 0.75 : vh * 0.5;
   let next = sections[0];
   for (const s of sections) if (!s.hidden && s.getBoundingClientRect().top <= line) next = s;
+  const box = next.getBoundingClientRect();
+  scene?.orbit(Math.max(-1, Math.min(1, ((line - box.top) / box.height) * 2 - 1)));
   if (next === current) return;
   current = next;
   // A jump along the timeline scrolls past other stops: only fly to the last one.
@@ -100,7 +128,7 @@ const start = async () => {
       canvas,
       labels: $('labels'),
       sites,
-      sizeKm,
+      scenes,
       stops: stopList(),
       reduced,
       onPick: (id) => $(id).scrollIntoView(),

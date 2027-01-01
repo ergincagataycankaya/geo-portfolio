@@ -43,6 +43,7 @@ export const entries = [
     body: 'I assessed damage after the 2021 Mediterranean and Aegean wildfires with Landsat thermal, SWIR and NDVI change detection. I gave GIS support to aerial firefighting, and wrote the national GIS manual and departmental regulations.',
     lat: 39.9334,
     lon: 32.8597,
+    scenes: ['manavgat-fire', 'ankara-near', 'ankara-wide'],
   },
   {
     id: 'ogm-geospatial-analyst',
@@ -55,6 +56,7 @@ export const entries = [
     body: 'I designed and ran the National Forest Inventory geodatabase in PostgreSQL/PostGIS, including its QA/QC and data governance. I built ETL pipelines in FME, Python and R, and an R Shiny inventory application with more than 100 users.',
     lat: 39.9334,
     lon: 32.8597,
+    scenes: ['ankara-wide', 'ankara-near'],
   },
   {
     id: 'ogm-remote-sensing-analyst',
@@ -85,12 +87,13 @@ export const entries = [
     category: 'experience',
     title: 'Forest Engineer',
     org: 'USDA Forest Service',
-    place: 'Utah, USA',
+    place: 'Escalante, UT, USA',
     country: 'USA',
     meta: 'Apr 2019 – Sep 2019',
     body: 'I sampled biomass and took field measurements across Utah, Arizona and Nevada.',
-    lat: 39.323,
-    lon: -111.6737,
+    lat: 37.7703,
+    lon: -111.6021,
+    scenes: ['escalante-near', 'escalante-canyons', 'escalante-wide'],
   },
   {
     id: 'boku-erasmus',
@@ -127,6 +130,7 @@ export const entries = [
     body: 'Thesis: Testing methods for calibrating Forest Vegetation Simulator diameter growth predictions. Advisor: Dr. Harold Burkhart. Honours degree, GPA 3.67.',
     lat: 37.2296,
     lon: -80.4139,
+    scenes: ['blacksburg-wide', 'blacksburg-near'],
   },
   {
     id: 'ksu-bsc-forestry',
@@ -151,5 +155,32 @@ export const entries = [
     body: 'Double major, taken alongside the forest engineering degree.',
     lat: 39.7767,
     lon: 30.5206,
+  },
+];
+
+/**
+ * Each place gets two 3D scenes, `<town>-near` (16 km across) and `<town>-wide` (44 km).
+ * These are extra ones. An entry can list its scenes, in order, under `scenes`.
+ * `bands: 'swir'` shows burned ground in red and living plants in green.
+ */
+export const extraScenes = [
+  {
+    id: 'manavgat-fire',
+    label: 'Manavgat wildfire',
+    note: 'burned land in red',
+    lat: 36.93,
+    lon: 31.47,
+    km: 44,
+    bands: 'swir',
+    from: '2021-08-09',
+    to: '2021-09-30',
+  },
+  {
+    id: 'escalante-canyons',
+    label: 'Escalante River canyons',
+    lat: 37.8,
+    lon: -111.4,
+    km: 16,
+    bands: 'natural',
   },
 ];

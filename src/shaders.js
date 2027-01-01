@@ -33,14 +33,6 @@ float noise(vec3 p) {
     mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
     f.z);
 }
-// Low ground lichen, then straw, then heather, then pale tops.
-vec3 tint(float t) {
-  vec3 c = mix(vec3(0.60, 0.71, 0.56), vec3(0.73, 0.77, 0.58), smoothstep(0.0, 0.25, t));
-  c = mix(c, vec3(0.88, 0.82, 0.64), smoothstep(0.2, 0.5, t));
-  c = mix(c, vec3(0.78, 0.64, 0.68), smoothstep(0.48, 0.78, t));
-  c = mix(c, vec3(0.95, 0.92, 0.92), smoothstep(0.78, 1.0, t));
-  return mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.26);
-}
 // Soft wrapped light with cool shadows, closer to chalk than to plastic.
 vec3 lit(vec3 colour, vec3 n, float shade) {
   float d = dot(n, normalize(LIGHT)) * 0.5 + 0.5;
@@ -78,6 +70,7 @@ void main() {
 export const globeFrag = `${head}${paint}${globeHeight}
 uniform mat3 uTurn;
 uniform float uFade;
+uniform sampler2D uPhoto;
 in vec3 vPoint;
 in vec3 vView;
 out vec4 colour;
@@ -101,10 +94,12 @@ void main() {
   vec3 sea = mix(vec3(0.56, 0.71, 0.74), vec3(0.79, 0.88, 0.86), clamp(sheet / 5.0, 0.0, 1.0));
   sea *= 1.0 - 0.05 * (1.0 - smoothstep(0.0, 0.35, fract(depth)));
 
-  float h = clamp((v - 0.549) / 0.451, 0.0, 1.0);
-  vec3 base = mix(sea, tint(h * 1.15), land);
-  float grain = noise(p * 260.0) * 0.6 + noise(p * vec3(90.0, 300.0, 90.0)) * 0.4;
-  base *= 0.93 + 0.14 * grain;
+  // Satellite colours, lifted so the globe stays as light as the page around it.
+  vec3 photo = textureGrad(uPhoto, uv, vec2(px.x, 0.0), vec2(0.0, px.y)).rgb;
+  vec3 ground = pow(photo, vec3(0.62)) * 1.06;
+  sea = mix(sea, pow(photo, vec3(0.5)), 0.42);
+  vec3 base = mix(sea, ground, land);
+  base *= 0.96 + 0.08 * noise(p * 260.0);
 
   vec3 result = lit(base, normalize(uTurn * normal), 1.0);
   // Haze towards the edge, and over the whole globe when it is in the background.
@@ -143,7 +138,7 @@ out vec3 vPoint;
 out float vWall;
 void main() {
   float top = sampleHeight(aPosition.xy) * uRise;
-  vec3 p = vec3(aPosition.xy, mix(top, -0.17, aPosition.z));
+  vec3 p = vec3(aPosition.xy, mix(top, -0.13, aPosition.z));
   vPoint = p;
   vWall = aPosition.z;
   gl_Position = project(uTurn * p * uSize + uOffset);
@@ -151,45 +146,33 @@ void main() {
 
 export const discFrag = `${head}${paint}${discHeight}
 uniform mat3 uTurn;
-uniform vec3 uRange; // lowest height, range and contour interval, in metres
+uniform sampler2D uPhoto;
+uniform vec3 uSun; // direction of the sun when the satellite passed, in the disc's frame
+uniform float uVeil;
 in vec3 vPoint;
 in float vWall;
 out vec4 colour;
 void main() {
   vec3 p = vPoint;
-  float grain = noise(vec3(p.xy * 170.0, 1.0)) * 0.55 + noise(vec3(p.xy * vec2(60.0, 210.0), 4.0)) * 0.45;
+  vec3 photo = texture(uPhoto, vec2(p.x, -p.y) * 0.49 + 0.5).rgb;
+  photo = pow(photo, vec3(0.88));
   if (vWall > 0.0) {
     // The cut side: even layers, like the rings in a core.
     vec3 n = normalize(uTurn * vec3(p.xy, 0.0));
-    float band = (p.z + 0.17) / 0.034 + 0.25 * noise(p * 7.0);
-    vec3 base = mix(vec3(0.66, 0.55, 0.50), vec3(0.87, 0.79, 0.64), smoothstep(0.1, 0.9, fract(band)));
-    base *= 0.92 + 0.16 * noise(vec3(atan(p.y, p.x) * 90.0, p.z * 420.0, 2.0));
-    colour = vec4(lit(base, n, 0.95), 1.0);
+    float band = (p.z + 0.13) / 0.03 + 0.25 * noise(p * 7.0);
+    vec3 base = mix(vec3(0.60, 0.51, 0.45), vec3(0.80, 0.72, 0.60), smoothstep(0.1, 0.9, fract(band)));
+    base *= 0.90 + 0.2 * noise(vec3(atan(p.y, p.x) * 90.0, p.z * 420.0, 2.0));
+    colour = vec4(mix(lit(base, n, 0.95), FOG, uVeil), 1.0);
     return;
   }
-  float h = sampleHeight(p.xy);
-  float d = 0.006;
+  float d = 0.005;
   vec2 slope = vec2(
     sampleHeight(p.xy + vec2(d, 0.0)) - sampleHeight(p.xy - vec2(d, 0.0)),
     sampleHeight(p.xy + vec2(0.0, d)) - sampleHeight(p.xy - vec2(0.0, d))) * uRise / (2.0 * d);
-  vec3 n = normalize(vec3(-slope * 1.5, 1.0));
-
-  // Short march towards the light for soft shadows in the valleys.
-  vec3 toLight = normalize(transpose(uTurn) * normalize(LIGHT));
-  float shade = 1.0;
-  for (int i = 1; i <= 7; i++) {
-    vec3 q = vec3(p.xy, h * uRise) + toLight * 0.022 * float(i);
-    if (dot(q.xy, q.xy) > 1.0) break;
-    shade = min(shade, 1.0 - clamp((textureLod(uMap, vec2(q.x, -q.y) * 0.49 + 0.5, 0.0).r * uRise - q.z) * 9.0, 0.0, 0.45));
-  }
-
-  vec3 base = tint(0.04 + h * 0.9) * (0.92 + 0.16 * grain);
-  float line = (uRange.x + h * uRange.y) / uRange.z;
-  float width = fwidth(line);
-  float contour = 1.0 - smoothstep(0.6, 1.5, abs(fract(line - 0.5) - 0.5) / max(width, 1e-5));
-  contour *= 1.0 - smoothstep(0.25, 0.6, width);
-  base = mix(base, vec3(0.36, 0.33, 0.33), 0.17 * contour);
-  colour = vec4(lit(base, normalize(uTurn * n), shade), 1.0);
+  vec3 n = normalize(vec3(-slope, 1.0));
+  // The image already holds real sunlight. This adds a little more from the same side.
+  float light = clamp(dot(n, uSun) / uSun.z, 0.0, 1.9);
+  colour = vec4(mix(photo * mix(1.0, light, 0.5), FOG, uVeil), 1.0);
 }`;
 
 // The route (uBall.w = 0), pins (w > 0 is the radius) and pin stems (w < 0 is half the length).
