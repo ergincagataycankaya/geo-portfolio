@@ -1,0 +1,455 @@
+@font-face {
+  font-family: Ysabeau;
+  src: url('/fonts/ysabeau-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+/* Only fetched when a Turkish letter outside Latin-1 is on the page. */
+@font-face {
+  font-family: Ysabeau;
+  src: url('/fonts/ysabeau-turkish.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+11E-11F, U+130-131, U+15E-15F;
+}
+
+:root {
+  --fog: #dce5e1;
+  --spruce: #23433c;
+  --moss: #4a655c;
+  --lichen: #2f6b5d;
+  --heather: #84496f;
+  --straw: #dccf9f;
+
+  --core: 9.5rem;
+  --gutter: clamp(1.25rem, 3vw, 3rem);
+  --text: min(29rem, 36vw);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--spruce);
+  background-color: var(--fog);
+  /* Paper grain: one small tile, rasterised once. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7 .5' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .17 0 0 0 0 .3 0 0 0 0 .27 0 0 0 .55 -.2'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+  font: 450 1.1875rem/1.5 Ysabeau, Optima, Candara, 'Gill Sans', sans-serif;
+  font-variant-numeric: lining-nums;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+h1,
+h2 {
+  font-weight: 600;
+  font-size: clamp(2.75rem, 5.2vw, 4.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+  margin-left: -0.04em;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--heather);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ---- Text column ---- */
+
+main {
+  position: relative;
+  width: var(--text);
+  margin-left: calc(var(--core) + var(--gutter) * 1.6);
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100svh;
+  padding: 3rem 0;
+}
+
+section[hidden],
+article[hidden] {
+  display: none;
+}
+
+.intro {
+  gap: 1.25rem;
+}
+
+.role {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.region {
+  margin-top: 0.5rem;
+  color: var(--moss);
+}
+
+article {
+  margin-top: 2rem;
+}
+
+h3 {
+  font-weight: 650;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.education h3 {
+  color: var(--heather);
+}
+
+.experience h3 {
+  color: var(--lichen);
+}
+
+.dates {
+  margin-bottom: 0.6rem;
+  color: var(--moss);
+}
+
+.filter {
+  display: none;
+  gap: 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.js .filter {
+  display: flex;
+}
+
+.filter button {
+  padding: 0.35rem 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--moss);
+  font: inherit;
+  cursor: pointer;
+}
+
+.filter button:hover {
+  color: var(--spruce);
+}
+
+.filter [aria-pressed='true'] {
+  border-color: currentColor;
+  color: var(--spruce);
+  font-weight: 650;
+}
+
+.filter [data-filter='education'][aria-pressed='true'] {
+  color: var(--heather);
+}
+
+.filter [data-filter='experience'][aria-pressed='true'] {
+  color: var(--lichen);
+}
+
+.contact ul {
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contact li {
+  padding: 0.3rem 0;
+}
+
+.credits {
+  margin-top: 2.5rem;
+  color: var(--moss);
+  font-size: 1rem;
+}
+
+/* ---- 3D stage ---- */
+
+.stage {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: calc(100vw - var(--core) - var(--gutter) * 2.4 - var(--text));
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage canvas,
+.still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.still {
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.stage canvas {
+  opacity: 0;
+  cursor: grab;
+}
+
+.stage canvas.dragging {
+  cursor: grabbing;
+}
+
+.stage canvas.on-pin {
+  cursor: pointer;
+}
+
+.live canvas {
+  opacity: 1;
+  transition: opacity 0.35s;
+}
+
+.live .still {
+  opacity: 0;
+  transition: opacity 0.35s 0.3s;
+}
+
+.labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+
+.labels span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow:
+    0 0 3px var(--fog),
+    0 0 6px var(--fog),
+    0 0 10px var(--fog);
+}
+
+.caption {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 1.5rem;
+  left: var(--gutter);
+  color: var(--moss);
+  font-size: 1rem;
+  text-align: center;
+}
+
+/* ---- Timeline, drawn as an increment core: the pencil of wood foresters
+        drill from a tree to count its rings. One ring is one year. ---- */
+
+.core {
+  --length: calc(100svh - 5rem);
+  position: fixed;
+  top: 2.5rem;
+  left: var(--gutter);
+  width: var(--core);
+  height: var(--length);
+}
+
+.wood {
+  position: absolute;
+  inset: 0 auto 0 2.9rem;
+  width: 1rem;
+  border-radius: 0.5rem;
+  background:
+    linear-gradient(90deg, rgb(70 50 40 / 0.16), transparent 30%, transparent 75%, rgb(70 50 40 / 0.14)),
+    repeating-linear-gradient(
+      180deg,
+      #e3d8bb 0,
+      #dccdaa calc(var(--length) / var(--years) - 6px),
+      #b7987f calc(var(--length) / var(--years) - 1px),
+      #b7987f calc(var(--length) / var(--years))
+    );
+}
+
+.year {
+  position: absolute;
+  top: calc(var(--a) * 100%);
+  left: 0;
+  color: var(--moss);
+  font-size: 1rem;
+  line-height: 1;
+  transform: translateY(-15%);
+}
+
+.bar {
+  position: absolute;
+  top: calc(var(--a) * 100%);
+  left: calc(4.35rem + var(--lane) * 1.1rem);
+  width: 1.1rem;
+  height: calc((var(--b) - var(--a)) * 100%);
+  color: var(--lichen);
+}
+
+.bar.education {
+  color: var(--heather);
+}
+
+.bar::before {
+  content: '';
+  position: absolute;
+  inset: 1px 0.36rem;
+  border-radius: 0.25rem;
+  background: currentColor;
+  opacity: 0.38;
+  transition:
+    opacity 0.2s,
+    inset 0.2s;
+}
+
+.bar:hover::before,
+.bar[aria-current]::before {
+  inset: 1px 0.18rem;
+  opacity: 1;
+}
+
+.bar[hidden] {
+  display: none;
+}
+
+/* ---- Narrow screens: the view stays on top and the text scrolls under it ---- */
+
+@media (max-width: 860px) and (orientation: portrait) {
+  .view {
+    --length: calc(100vw - var(--gutter) * 2);
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 52svh;
+    background: inherit;
+    background-color: var(--fog);
+    box-shadow: 0 0.75rem 1rem -0.25rem var(--fog);
+  }
+
+  .stage {
+    position: absolute;
+    inset: 0 0 4.6rem;
+    width: auto;
+  }
+
+  .caption {
+    bottom: 0;
+    font-size: 0.9375rem;
+  }
+
+  .core {
+    --length: calc(100vw - var(--gutter) * 2);
+    position: absolute;
+    top: auto;
+    bottom: 0;
+    width: var(--length);
+    height: 4.2rem;
+  }
+
+  .wood {
+    inset: 1.05rem 0 auto;
+    width: auto;
+    height: 0.6rem;
+    background:
+      linear-gradient(180deg, rgb(70 50 40 / 0.16), transparent 30%, transparent 75%, rgb(70 50 40 / 0.14)),
+      repeating-linear-gradient(
+        90deg,
+        #e3d8bb 0,
+        #dccdaa calc(var(--length) / var(--years) - 6px),
+        #b7987f calc(var(--length) / var(--years) - 1px),
+        #b7987f calc(var(--length) / var(--years))
+      );
+  }
+
+  .year {
+    top: 0;
+    left: calc(var(--a) * 100%);
+    font-size: 0.875rem;
+    transform: none;
+  }
+
+  .bar {
+    top: calc(1.75rem + var(--lane) * 0.58rem);
+    left: calc(var(--a) * 100%);
+    width: calc((var(--b) - var(--a)) * 100%);
+    height: 0.58rem;
+  }
+
+  .bar::before,
+  .bar:hover::before,
+  .bar[aria-current]::before {
+    inset: 0.12rem 1px;
+  }
+
+  main {
+    width: auto;
+    margin: 0 var(--gutter);
+  }
+
+  section {
+    justify-content: flex-start;
+    min-height: 48svh;
+    padding: 2rem 0 3.5rem;
+    scroll-margin-top: 52svh;
+  }
+
+  .contact {
+    min-height: 48svh;
+  }
+}
+
+/* ---- Phones on their side: text and scene share the width, no timeline ---- */
+
+@media (max-width: 860px) and (orientation: landscape) {
+  :root {
+    --core: 0rem;
+    --text: 42vw;
+  }
+
+  .core,
+  .caption {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before {
+    transition: none !important;
+  }
+}

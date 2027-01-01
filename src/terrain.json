@@ -1,0 +1,37 @@
+{
+  "sizeKm": 48,
+  "places": {
+    "kahramanmaras": {
+      "min": 427,
+      "max": 2583
+    },
+    "eskisehir": {
+      "min": 337,
+      "max": 1581
+    },
+    "vienna": {
+      "min": 147,
+      "max": 662
+    },
+    "ankara": {
+      "min": 790,
+      "max": 1855
+    },
+    "blacksburg": {
+      "min": 338,
+      "max": 1311
+    },
+    "utah": {
+      "min": 1519,
+      "max": 3367
+    },
+    "bonn": {
+      "min": 37,
+      "max": 540
+    },
+    "edmonton": {
+      "min": 599,
+      "max": 777
+    }
+  }
+}
